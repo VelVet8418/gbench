@@ -70,7 +70,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +159,19 @@ def _group(found) -> Dict[Tuple[str, str, str], List[Tuple[Dict[str, Any], Dict[
                str(result.get("format") or ""))
         groups.setdefault(key, []).append((result, metadata, path))
     return groups
+
+
+def _check_output_names(results: Iterable[Tuple[str, Dict[str, Any]]]) -> None:
+    """Distinct (suite, model, format) groups can map to the same output file."""
+    seen: Dict[Path, str] = {}
+    for name, result in results:
+        group = (f"{result.get('eval_name')} "
+                 f"({result.get('model_short')}, {result.get('format')})")
+        path = Path(name)
+        if path in seen:
+            raise MergeError(f"{seen[path]} and {group} would both write {name}; "
+                             "merge them into separate directories")
+        seen[path] = group
 
 
 def check_shards(key: Tuple[str, str, str], entries) -> int:
@@ -783,6 +796,7 @@ def merge_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False,
         suite, model, fmt = key
         planned.append((f"eval_{suite}_{model}_{fmt}.json", merged))
         merged_meta["suites"][suite] = {"shards": n, "files": merged["merged_from"]}
+    _check_output_names(planned)
     if dry_run:
         for name, _m in planned:
             logger.info("dry run: would write %s", out_dir / name)
@@ -841,6 +855,7 @@ def union_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False, unique
         result, _meta, path = entries[0]
         seen[key] = path
         planned.append((path.name, result, path))
+    _check_output_names((name, result) for name, result, _ in planned)
     if dry_run:
         return [out_dir / name for name, _r, _p in planned]
     if unique:
