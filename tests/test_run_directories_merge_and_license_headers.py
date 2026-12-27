@@ -390,6 +390,34 @@ def test_a_refused_or_dry_merge_writes_nothing(tmp_path):
     assert meta["gbench"] == {"commit": "abc"} and meta["suites"]["gsm8k"]["shards"] == 2
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_merge_refuses_a_lost_trace_even_when_shard_accuracy_still_matches(tmp_path, dry_run):
+    from gbench.merge import MergeError, merge_runs
+
+    d1 = _write(tmp_path, 1, 2, [_t("a", 0, True), _t("c", 2, True)])
+    d2 = _write(tmp_path, 2, 2, [_t("b", 1, False), _t("d", 3, False)])
+    # Losing one miss leaves shard 2 at 0% but changes the union from 2/4 to 2/3.
+    [path] = d2.rglob("eval_*.json")
+    shard = json.loads(path.read_text())
+    shard["sample_traces"].pop()
+    path.write_text(json.dumps(shard))
+    out = tmp_path / "out"
+    with pytest.raises(MergeError, match=r"shard 2/2.*total_questions.*2.*1 trace"):
+        merge_runs([d1, d2], out, dry_run=dry_run)
+    assert not out.exists()
+
+
+def test_merge_counts_saved_traces_including_unscored_replies():
+    from gbench.merge import merge_suite
+
+    a = _shard(1, 2, [_t("a", 0, True), _t("c", 2, False, scoring_excluded=True)],
+               accuracy=100.0)
+    b = _shard(2, 2, [_t("b", 1, False)])
+    b.pop("total_questions")  # No declared count to check.
+    merged = merge_suite("gsm8k", [a, b])
+    assert merged["total_questions"] == 3 and merged["accuracy"] == 50.0
+
+
 @pytest.mark.parametrize("index", [0, 3])
 def test_a_merge_refuses_out_of_range_shards(tmp_path, index):
     from gbench.merge import MergeError, merge_runs

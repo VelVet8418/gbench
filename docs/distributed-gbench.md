@@ -233,7 +233,8 @@ gBench commit; otherwise it writes its own `<timestamp>` directory too (`results
   else the traces re-counted (every shard's traces kept, an item being its `sample_key` at its
   `global_idx`: rows with identical content stay apart, and an item found in two shards is
   refused, since the shards then overlap; accuracy, categories and @k recomputed). A suite
-  without `merge_shards` whose traces cannot be re-counted into its headline (no traces, no
+  without `merge_shards` that saved fewer traces than `total_questions` (even if its accuracy
+  still matches), or whose traces cannot be re-counted into its headline (no traces, no
   `sample_key`, a headline that is not correct over scored, as for `mcp_bench`, or one withheld
   although replies were scored) is refused, and so is a suite whose own merge fails. The merged
   result drops the shard reason when the union is the full set and keeps every other

@@ -752,6 +752,13 @@ def merge_suite(suite: str, results: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         merged = generic_merge(suite, results)
         for r in results:
+            # A lost trace can leave a shard's accuracy unchanged but change its
+            # weight in the union. A suite's own merge may count other units.
+            total = r.get("total_questions")
+            saved = len(r["sample_traces"])
+            if isinstance(total, int) and total > saved:
+                raise MergeError(f"{suite}: shard {_shard_label(r)} reports total_questions="
+                                 f"{total} but saved only {saved} trace(s); re-run the shard")
             if r.get("accuracy") is None and _scored_count(r["sample_traces"])[1]:
                 raise MergeError(f"{suite}: a shard has scored replies and no score, so its "
                                  "headline needs the suite's own merge_shards: "
