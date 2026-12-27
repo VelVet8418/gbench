@@ -166,6 +166,26 @@ def _group(found) -> Dict[Tuple[str, str, str], List[Tuple[Dict[str, Any], Dict[
     return groups
 
 
+def _suite_sources(sources: Dict[Tuple[str, str, str], List[str]], *,
+                   sharded: bool) -> Dict[str, Any]:
+    """Index the source files by suite, keeping each model and format together."""
+    groups: Dict[str, list] = {}
+    for (suite, model, fmt), files in sources.items():
+        entry = {"model_short": model, "format": fmt, "files": files}
+        if sharded:
+            entry["shards"] = len(files)
+        groups.setdefault(suite, []).append(entry)
+    suites: Dict[str, Any] = {}
+    for suite, entries in groups.items():
+        if len(entries) > 1:
+            suites[suite] = {"configurations": entries}
+        else:
+            # Preserve the original metadata for a suite run just once.
+            files = entries[0]["files"]
+            suites[suite] = {"shards": len(files), "files": files} if sharded else files[0]
+    return suites
+
+
 def _check_output_names(results: Iterable[Tuple[str, Dict[str, Any]]]) -> None:
     """Distinct (suite, model, format) groups can map to the same output file."""
     seen: Dict[Path, str] = {}
@@ -791,7 +811,8 @@ def merge_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False,
     groups = _group(found)
     out_dir = Path(out_dir)
     planned: List[Tuple[str, Dict[str, Any]]] = []
-    merged_meta: Dict[str, Any] = {"merged_from": [str(Path(d)) for d in dirs], "suites": {}}
+    merged_meta: Dict[str, Any] = {"merged_from": [str(Path(d)) for d in dirs]}
+    sources: Dict[Tuple[str, str, str], List[str]] = {}
     commits = {json.dumps(m.get("gbench"), sort_keys=True) for _r, m, _p in found
                if isinstance(m, dict) and m.get("gbench") is not None}
     if len(commits) == 1:
@@ -806,7 +827,7 @@ def merge_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False,
         merged["merged_from"] = [str(e[2]) for e in ordered]
         suite, model, fmt = key
         planned.append((f"eval_{suite}_{model}_{fmt}.json", merged))
-        merged_meta["suites"][suite] = {"shards": n, "files": merged["merged_from"]}
+        sources[key] = merged["merged_from"]
     _check_output_names(planned)
     if dry_run:
         for name, _m in planned:
@@ -824,6 +845,7 @@ def merge_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False,
         written.append(path)
         logger.info("merged %d shards of %s into %s", merged["merged_shards"],
                     merged.get("eval_name") or name, path)
+    merged_meta["suites"] = _suite_sources(sources, sharded=True)
     merged_meta.update(_collect_child_metadata(found, [m for _n, m in planned]))
     write_redacted_json(out_dir / "metadata.json", merged_meta)
     return written
@@ -857,14 +879,14 @@ def union_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False, unique
                          + ", ".join(sharded[:5]))
     out_dir = Path(out_dir)
     planned: List[Tuple[str, Dict[str, Any], Path]] = []
-    seen: Dict[Tuple[str, str, str], Path] = {}
+    sources: Dict[Tuple[str, str, str], List[str]] = {}
     for key, entries in sorted(_group(found).items()):
         if len(entries) > 1:
             raise MergeError(f"{key[0]} ({key[1]}, {key[2]}) appears in more than one run: "
                              + ", ".join(str(e[2]) for e in entries)
                              + "; keep one result per suite before joining")
         result, _meta, path = entries[0]
-        seen[key] = path
+        sources[key] = [str(path)]
         planned.append((path.name, result, path))
     _check_output_names((name, result) for name, result, _ in planned)
     if dry_run:
@@ -909,7 +931,7 @@ def union_runs(dirs: List[Path], out_dir: Path, *, dry_run: bool = False, unique
     commits = {json.dumps(m.get("gbench"), sort_keys=True) for _r, m, _p in found
                if isinstance(m, dict) and m.get("gbench") is not None}
     meta: Dict[str, Any] = {"joined_from": [str(Path(d)) for d in dirs],
-                            "suites": {k[0]: str(p) for k, p in seen.items()}}
+                            "suites": _suite_sources(sources, sharded=False)}
     meta.update(_collect_child_metadata(found, results))
     if len(commits) == 1:
         meta["gbench"] = json.loads(commits.pop())

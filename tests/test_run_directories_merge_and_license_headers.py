@@ -445,6 +445,36 @@ def test_merge_refuses_colliding_output_names(tmp_path, shards, dry_run):
     assert not out.exists()
 
 
+@pytest.mark.parametrize("sharded", [False, True])
+def test_metadata_keeps_every_source_of_a_repeated_suite(tmp_path, sharded):
+    from gbench.merge import merge_runs
+    from gbench.runners.evals import eval_result_filename
+
+    dirs, expected = [], []
+    for model, fmt, count in [("a", "hf", 2), ("a", "remote", 3), ("b", "hf", 2)]:
+        paths = []
+        for i in range(1, (count if sharded else 1) + 1):
+            d = tmp_path / model / fmt / str(i)
+            d.mkdir(parents=True)
+            dirs.append(d)
+            row = _shard(i, count, [_t(str(i), i - 1, True)], model_short=model, format=fmt)
+            if sharded:
+                row.update(shard_index=i, shard_count=count)
+            else:
+                row.pop("shard")
+            path = d / eval_result_filename("gsm8k", model, fmt, shard=row)
+            path.write_text(json.dumps(row))
+            paths.append(str(path))
+        expected.append({"model_short": model, "format": fmt, "files": paths})
+        if sharded:
+            expected[-1]["shards"] = count
+
+    out = tmp_path / "out"
+    assert len(merge_runs(dirs[::-1], out)) == 3
+    meta = json.loads((out / "metadata.json").read_text())
+    assert meta["suites"]["gsm8k"] == {"configurations": expected}
+
+
 def test_merges_started_in_the_same_second_get_their_own_directory(tmp_path, monkeypatch):
     from gbench import cli
     d1 = _write(tmp_path / "a", 1, 2, [_t("id:a", 0, True)])

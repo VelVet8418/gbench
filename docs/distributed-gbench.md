@@ -249,6 +249,11 @@ gBench commit; otherwise it writes its own `<timestamp>` directory too (`results
   writes nothing, `--merge ... --dry-run` checks and merges and writes nothing, and each merge
   writes a new `merged-<timestamp>` directory of its own.
 
+When the same suite runs with several models or formats, its entry under `suites` in
+`metadata.json` contains a `configurations` list. Each entry names `model_short`, `format`
+and the source `files` (in shard order, with `shards` for a sharded run). With one
+configuration the entry stays a source path for a join or `shards` and `files` for a merge.
+
 ---
 
 ### Step 5: One command (`eval_cluster.sh`)
