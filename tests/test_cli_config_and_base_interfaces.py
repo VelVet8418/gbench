@@ -788,7 +788,7 @@ def test_termination_signals_become_system_exit_and_handlers_are_restored():
     before = signal.getsignal(signal.SIGTERM)
     with cli._termination_handlers():
         with pytest.raises(SystemExit) as exc:
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)
             import time
             time.sleep(1)
         assert exc.value.code == 128 + signal.SIGTERM
